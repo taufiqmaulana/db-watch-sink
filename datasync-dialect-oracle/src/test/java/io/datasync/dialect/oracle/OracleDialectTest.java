@@ -57,7 +57,8 @@ class OracleDialectTest {
         assertThat(dialect.nativeType(CanonicalType.of(Kind.STRING))).isEqualTo("CLOB");
         assertThat(dialect.nativeKeyType(CanonicalType.of(Kind.STRING))).isEqualTo("VARCHAR2(4000)");
         assertThat(OracleStagingLoader.stagingName(ObjectRef.parse("HR.A_VERY_LONG_TABLE_NAME_INDEED"), List.of("ID")))
-            .hasSizeLessThanOrEqualTo(30).isEqualTo(OracleStagingLoader.stagingName(ObjectRef.parse("HR.A_VERY_LONG_TABLE_NAME_INDEED"), List.of("ID")));
+            .hasSizeLessThanOrEqualTo(30).startsWith("$DS_STG_")
+            .isEqualTo(OracleStagingLoader.stagingName(ObjectRef.parse("HR.A_VERY_LONG_TABLE_NAME_INDEED"), List.of("ID")));
     }
 
     @Test

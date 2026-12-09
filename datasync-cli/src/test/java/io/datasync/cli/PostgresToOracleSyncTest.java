@@ -91,6 +91,36 @@ class PostgresToOracleSyncTest {
             .isEqualTo("back N null");
     }
 
+    /** A target recreated with wider columns is written through a staging table rebuilt to match, not the old one. */
+    @Test
+    void rebuildsStagingWhenTheTargetChanges() throws Exception {
+        pg("CREATE TABLE labels (id int PRIMARY KEY, label text)", "INSERT INTO labels VALUES (1, 'abc')");
+        ora("CREATE TABLE LABELS (ID NUMBER(10) PRIMARY KEY, LABEL VARCHAR2(3))");
+        String schema = ORA.getUsername().toUpperCase();
+        Path config = dir.resolve("labels.yaml");
+        Files.writeString(config, """
+            connections:
+              - { name: pg, kind: jdbc-postgres, url: "%s", username: %s, password: %s }
+              - { name: ora, kind: jdbc-oracle, url: "%s", username: %s, password: %s }
+            jobs:
+              - name: labels_sync
+                source: { connection: pg, object: public.labels }
+                sinks:
+                  - { type: jdbc, connection: ora, target: %s.labels, deleteMode: HARD, retry: { maxAttempts: 1 } }
+            """.formatted(PG.getJdbcUrl(), PG.getUsername(), PG.getPassword(),
+                ORA.getJdbcUrl(), ORA.getUsername(), ORA.getPassword(), schema));
+        String[] args = {"run", config.toString(), "--state", dir.resolve("labels.db").toString()};
+
+        assertThat(Main.run(args)).isZero();
+        assertThat(ora("SELECT COUNT(*) FROM user_tables WHERE table_name LIKE '$DS_STG_%' AND temporary = 'Y'")).isNotEqualTo("0");
+
+        ora("DROP TABLE LABELS");
+        ora("CREATE TABLE LABELS (ID NUMBER(10) PRIMARY KEY, LABEL VARCHAR2(20))");
+        pg("UPDATE labels SET label = 'much longer' WHERE id = 1");
+        assertThat(Main.run(args)).isZero();
+        assertThat(ora("SELECT label FROM LABELS WHERE id = 1")).isEqualTo("much longer");
+    }
+
     private static void pg(String... statements) throws SQLException {
         try (Connection c = DriverManager.getConnection(PG.getJdbcUrl(), PG.getUsername(), PG.getPassword());
              Statement st = c.createStatement()) {
@@ -100,9 +130,12 @@ class PostgresToOracleSyncTest {
 
     private static String ora(String sql) throws SQLException {
         try (Connection c = DriverManager.getConnection(ORA.getJdbcUrl(), ORA.getUsername(), ORA.getPassword());
-             Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql)) {
-            rs.next();
-            return rs.getString(1);
+             Statement st = c.createStatement()) {
+            if (!st.execute(sql)) return null;
+            try (ResultSet rs = st.getResultSet()) {
+                rs.next();
+                return rs.getString(1);
+            }
         }
     }
 }
