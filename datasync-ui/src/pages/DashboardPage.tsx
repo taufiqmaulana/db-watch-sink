@@ -7,6 +7,7 @@ import { JobStatusBadge, RunStateBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, Empty, PageHeader, Spinner, Table, Td, Th } from "@/components/ui/layout";
 import { cn, formatDuration, formatNumber, formatRelative } from "@/lib/format";
+import { anyMoving, GlobalFlowDiagram } from "./GlobalFlowDiagram";
 import { nextRunLabel, useJobActions } from "./jobs/actions";
 
 function Tile({ label, value, note, tone, to }: { label: string; value: ReactNode; note?: ReactNode; tone?: "warning" | "critical"; to?: string }) {
@@ -38,7 +39,7 @@ function Tile({ label, value, note, tone, to }: { label: string; value: ReactNod
 
 export function DashboardPage() {
   const overview = useOverview();
-  const jobs = useJobs();
+  const jobs = useJobs(anyMoving);
   const { canOperate, canAdmin } = useAccess();
   const { run } = useJobActions();
   const o = overview.data;
@@ -75,6 +76,7 @@ export function DashboardPage() {
           <Tile label="Rows changed (24 h)" value={formatNumber(o.rowsChanged24h)} note="Upserts and deletes" />
         </div>
       )}
+      {jobs.data && jobs.data.length > 0 && <GlobalFlowDiagram jobs={jobs.data} />}
       <Card>
         <CardHeader title="Jobs" />
         {jobs.isPending ? (

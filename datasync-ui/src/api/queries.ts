@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { api, ApiError, call, type Me } from "./client";
+import { api, ApiError, call, type JobView, type Me } from "./client";
 
 export const keys = {
   me: ["me"] as const,
@@ -41,9 +41,16 @@ export function useAccess() {
 
 export const useOverview = () => useQuery({ queryKey: keys.overview, queryFn: () => call(api.GET("/api/v1/overview")) });
 
-/** Refreshed every 30 s as well as on live updates, so next-run times stay current. */
-export const useJobs = () =>
-  useQuery({ queryKey: keys.jobs, queryFn: () => call(api.GET("/api/v1/jobs")), refetchInterval: 30_000 });
+/**
+ * Refreshed every 30 s as well as on live updates, so next-run times stay current. A view that animates live state can
+ * pass `fastWhile` to refresh every 2 s while it holds for the latest list.
+ */
+export const useJobs = (fastWhile?: (jobs: JobView[]) => boolean) =>
+  useQuery({
+    queryKey: keys.jobs,
+    queryFn: () => call(api.GET("/api/v1/jobs")),
+    refetchInterval: (query) => (fastWhile && query.state.data && fastWhile(query.state.data) ? 2_000 : 30_000),
+  });
 
 /** Refreshed every 30 s by default; a view that animates live state can ask for a shorter interval while it is mounted. */
 export const useJob = (id: string | undefined, refetchInterval = 30_000) =>

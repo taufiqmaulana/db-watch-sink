@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Clock, Pause, Pencil, Play, RefreshCw, Trash2 } from "lucide-react";
 import { lazy, Suspense, useState, type ReactNode } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, call, type JobView, type RunView } from "@/api/client";
 import { keys, useAccess, useJob, useRuns } from "@/api/queries";
 import { AuditTable } from "@/components/AuditTable";
@@ -24,6 +24,7 @@ const RunsChart = lazy(() => import("./RunsChart"));
 
 export function JobDetailPage() {
   const { id = "" } = useParams();
+  const [searchParams] = useSearchParams();
   const job = useJob(id);
   const runs = useRuns(id);
   const { canOperate, canAdmin } = useAccess();
@@ -133,6 +134,7 @@ export function JobDetailPage() {
         </div>
       )}
       <Tabs
+        defaultValue={searchParams.get("tab") ?? undefined}
         tabs={[
           { value: "overview", label: "Overview", content: <Overview job={j} runs={runs.data ?? []} /> },
           { value: "flow", label: "Flow", content: <JobFlowDiagram job={j} /> },

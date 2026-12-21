@@ -1,46 +1,13 @@
-import { AlertTriangle, CheckCircle2, CircleDashed, Database, Inbox, Loader2, PauseCircle, Search, Webhook, XCircle, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleDashed, Database, Inbox, Loader2, PauseCircle, Search, Webhook, XCircle } from "lucide-react";
 import { useId } from "react";
 import type { JobView } from "@/api/client";
 import { useJob } from "@/api/queries";
 import { Card, CardHeader } from "@/components/ui/layout";
-import { cn, formatNumber, formatRelative } from "@/lib/format";
+import { formatNumber, formatRelative } from "@/lib/format";
 import { useConnectionNames } from "./actions";
+import { Edge, FlowMarkers, Legend, Node, sinkFlow, type Flow, type Status } from "./flow";
 import { sinkTarget } from "./jobForm";
-import { sinkState, type SinkView } from "./SinksPanel";
-
-type Tone = "good" | "warning" | "critical" | "info" | "neutral";
-/** How data moves along an edge: animated while it moves, dashed where it is held back. */
-type Flow = "flowing" | "retrying" | "waiting" | "held" | "broken" | "idle";
-
-const toneFill: Record<Tone, string> = {
-  good: "fill-good",
-  warning: "fill-warning",
-  critical: "fill-critical",
-  info: "fill-primary",
-  neutral: "fill-border",
-};
-const toneText: Record<Tone, string> = {
-  good: "fill-good-text",
-  warning: "fill-warning-text",
-  critical: "fill-critical-text",
-  info: "fill-primary",
-  neutral: "fill-muted-foreground",
-};
-const flowStroke: Record<Flow, string> = {
-  flowing: "stroke-primary",
-  retrying: "stroke-warning",
-  waiting: "stroke-primary",
-  held: "stroke-warning",
-  broken: "stroke-critical",
-  idle: "stroke-border",
-};
-
-interface Status {
-  icon: LucideIcon;
-  label: string;
-  tone: Tone;
-  spin?: boolean;
-}
+import { sinkState } from "./SinksPanel";
 
 // Layout in viewBox units; the SVG scales to the card width (with a minimum so text stays legible).
 const NODE_H = 104;
@@ -112,13 +79,7 @@ export function JobFlowDiagram({ job: initial }: { job: JobView }) {
           role="img"
           aria-label={summary}
         >
-          <defs>
-            {(Object.keys(flowStroke) as Flow[]).map((f) => (
-              <marker key={f} id={`${markerId}-${f}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                <path d="M0 1 L9 5 L0 9 z" className={flowStroke[f].replace("stroke-", "fill-")} />
-              </marker>
-            ))}
-          </defs>
+          <FlowMarkers id={markerId} />
 
           <Edge from={[COL.source + W.source, mid]} to={[COL.detect, mid]} flow={reading} marker={markerId} />
           <Edge from={[COL.detect + W.detect, mid]} to={[COL.outbox, mid]} flow={writing} marker={markerId} />
@@ -138,6 +99,7 @@ export function JobFlowDiagram({ job: initial }: { job: JobView }) {
           })}
 
           <Node
+            h={NODE_H}
             x={COL.source}
             y={upstreamY}
             w={W.source}
@@ -148,6 +110,7 @@ export function JobFlowDiagram({ job: initial }: { job: JobView }) {
             status={sourceStatus}
           />
           <Node
+            h={NODE_H}
             x={COL.detect}
             y={upstreamY}
             w={W.detect}
@@ -157,12 +120,13 @@ export function JobFlowDiagram({ job: initial }: { job: JobView }) {
             detail={c.mode === "SNAPSHOT_DIFF" ? "hash index" : job.watermarkValue ? `at ${job.watermarkValue}` : "no watermark yet"}
             status={detectStatus}
           />
-          <Node x={COL.outbox} y={upstreamY} w={W.outbox} icon={Inbox} kicker="Outbox" title="Change queue" detail={`${sinks.length} recipient${sinks.length === 1 ? "" : "s"}`} status={outboxStatus} />
+          <Node h={NODE_H} x={COL.outbox} y={upstreamY} w={W.outbox} icon={Inbox} kicker="Outbox" title="Change queue" detail={`${sinks.length} recipient${sinks.length === 1 ? "" : "s"}`} status={outboxStatus} />
           {sinks.map(({ view, def }, i) => {
             const s = sinkState(view);
             const webhook = def?.type === "webhook";
             return (
               <Node
+                h={NODE_H}
                 key={view.id}
                 x={COL.sink}
                 y={i * ROW}
@@ -181,126 +145,4 @@ export function JobFlowDiagram({ job: initial }: { job: JobView }) {
       <Legend />
     </Card>
   );
-}
-
-function sinkFlow(sink: SinkView): Flow {
-  if (sink.status === "RESNAPSHOT_REQUIRED") return "broken";
-  if (sink.status === "PAUSED") return "held";
-  if (sink.delivering) return "flowing";
-  if (sink.attempts > 0) return "retrying";
-  return sink.backlog > 0 ? "waiting" : "idle";
-}
-
-function Edge({ from: [x1, y1], to: [x2, y2], flow, marker }: { from: [number, number]; to: [number, number]; flow: Flow; marker: string }) {
-  const mx = (x1 + x2) / 2;
-  const d = `M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2 - 2} ${y2}`;
-  const moving = flow === "flowing" || flow === "retrying";
-  return (
-    <g>
-      <path
-        d={d}
-        fill="none"
-        strokeWidth={2}
-        className={cn(flowStroke[flow], moving && "opacity-40")}
-        strokeDasharray={dashed(flow) ? "5 5" : undefined}
-        markerEnd={`url(#${marker}-${flow})`}
-      />
-      {moving && (
-        <path d={d} fill="none" strokeWidth={6} strokeLinecap="round" className={cn("flow-dots", flow === "retrying" && "flow-dots-slow", flowStroke[flow])} />
-      )}
-    </g>
-  );
-}
-
-function Node({
-  x,
-  y,
-  w,
-  icon: Icon,
-  kicker,
-  title,
-  detail,
-  status,
-  note,
-}: {
-  x: number;
-  y: number;
-  w: number;
-  icon: LucideIcon;
-  kicker: string;
-  title: string;
-  detail?: string;
-  status: Status;
-  note?: string;
-}) {
-  const StatusIcon = status.icon;
-  const chars = Math.floor((w - 28) / 7.2);
-  return (
-    <g transform={`translate(${x} ${y})`}>
-      <title>{[kicker, title, detail, status.label, note].filter(Boolean).join("\n")}</title>
-      <rect width={w} height={NODE_H} rx={8} strokeWidth={1} className="fill-surface stroke-border" />
-      <rect x={0} y={10} width={4} height={NODE_H - 20} rx={2} className={toneFill[status.tone]} />
-      <Icon x={14} y={11} width={13} height={13} className="text-subtle-foreground" aria-hidden />
-      <text x={32} y={22} className="fill-subtle-foreground text-[11px] font-medium tracking-wide uppercase">
-        {truncate(kicker, chars - 2)}
-      </text>
-      <text x={14} y={45} className="fill-foreground text-[14px] font-medium">
-        {truncate(title, chars - 2)}
-      </text>
-      {detail && (
-        <text x={14} y={63} className="fill-muted-foreground font-mono text-[11px]">
-          {truncate(detail, chars)}
-        </text>
-      )}
-      <g transform={`translate(14 ${NODE_H - 26})`}>
-        {/* a <g> spins about its own box; nested <svg> elements do not take CSS transforms reliably */}
-        <g className={cn(status.spin && "animate-spin [transform-box:fill-box] origin-center")}>
-          <StatusIcon width={14} height={14} className={toneText[status.tone].replace("fill-", "text-")} aria-hidden />
-        </g>
-        <text x={20} y={11} className={cn("text-[12px] font-medium", toneText[status.tone])}>
-          {truncate(status.label, chars - 3)}
-        </text>
-      </g>
-    </g>
-  );
-}
-
-function Legend() {
-  const items: [Flow, string][] = [
-    ["flowing", "Data moving"],
-    ["retrying", "Retrying after a failure"],
-    ["waiting", "Changes waiting"],
-    ["held", "Held: paused or awaiting review"],
-    ["broken", "Needs resnapshot"],
-    ["idle", "Idle"],
-  ];
-  return (
-    <ul className="flex flex-wrap gap-x-5 gap-y-2 border-t px-5 py-3 text-xs text-muted-foreground">
-      {items.map(([flow, label]) => (
-        <li key={flow} className="flex items-center gap-2">
-          <svg width="28" height="8" aria-hidden>
-            <line
-              x1="1"
-              y1="4"
-              x2="27"
-              y2="4"
-              strokeWidth={flow === "flowing" || flow === "retrying" ? 4 : 2}
-              strokeLinecap="round"
-              strokeDasharray={dashed(flow) ? "4 4" : flow === "idle" ? undefined : "0.1 8"}
-              className={flowStroke[flow]}
-            />
-          </svg>
-          {label}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function dashed(flow: Flow) {
-  return flow === "waiting" || flow === "held" || flow === "broken";
-}
-
-function truncate(text: string, max: number) {
-  return text.length > max ? `${text.slice(0, Math.max(max - 1, 1))}…` : text;
 }
